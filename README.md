@@ -8,6 +8,7 @@ Repository ini berisi desain RTL Verilog, konfigurasi IP Core, Block Design (TCL
 ├── src/                        # Kode sumber Verilog (.v / .sv)
 ├── sim/                        # File testbench untuk simulasi
 ├── ip/                         # Konfigurasi IP Core mandiri (.xci)
+├── quant/                      # File hasil descriptor model
 ├── boards/
 │   ├── kv260/
 │   │   ├── xdc/                # Pin & timing constraints Kria KV260
