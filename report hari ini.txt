@@ -1,0 +1,16 @@
+(pynq-venv) root@kria:/home/ubuntu/Lenet_Tirta_Ayub_Aisyah# python3 live_camera.py --save-crops
+cat  (frame ini: cat)  11 fps  logit=[18039, -27622, 16259, -34375]
+cat  (frame ini: cat)  13 fps  logit=[19043, -29898, 14782, -37709]
+cat  (frame ini: cat)  13 fps  logit=[20074, -29397, 16091, -37802]
+cat  (frame ini: cat)  14 fps  logit=[20754, -31349, 16061, -36479]
+cat  (frame ini: cat)  14 fps  logit=[21375, -31660, 15716, -36848]
+cat  (frame ini: cat)  14 fps  logit=[21048, -32542, 15290, -38131]
+cat  (frame ini: cat)  14 fps  logit=[19271, -30925, 16060, -36487]
+cat  (frame ini: cat)  15 fps  logit=[20215, -30640, 15855, -35900]
+cat  (frame ini: cat)  15 fps  logit=[19963, -31593, 15867, -35929]
+cat  (frame ini: cat)  15 fps  logit=[19357, -31060, 15643, -37379]
+cat  (frame ini: cat)  15 fps  logit=[19594, -31827, 14526, -37290]
+cat  (frame ini: cat)  15 fps  logit=[17892, -30687, 14655, -34763]
+frame, rata-rata 14.7 fps
+
+dugaan hari ini: bottleneck fps ada di interface kamera

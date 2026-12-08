@@ -77,3 +77,11 @@ Agar repository tetap bersih dan bebas dari konflik *merge*:
 3. Jika melakukan perubahan pada **port modul Verilog** yang terhubung ke Block Design:
    * Klik kanan modul di kanvas Block Design > **Refresh Module**, lalu ekspor ulang file `.tcl`-nya.
 4. Perbarui file di folder `prebuilt/` hanya jika desain baru sudah lolos *timing* dan teruji di board.
+
+## Dokumentasi Result tiap versi
+
+1. Versi 1: Akurasi = 60% dan speed = 8 ms.
+
+## Catatan 
+
+Speed itu dari RTL, Akurasi itu dari model.
