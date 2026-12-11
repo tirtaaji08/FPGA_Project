@@ -1,5 +1,5 @@
 """Uji kecepatan kamera lewat OpenCV (tanpa FPGA, tanpa LeNet).
-Tujuan: tahu apakah OpenCV bisa mendapat ~26-28 fps seperti v4l2-ctl, dan cara membuka kamera mana yang berhasil.
+Tujuan: tahu apakah OpenCV bisa mendapat ~26-28 fps seperti v4l2-ctl, dan apakah jumlah buffer (BUFFERSIZE) penyebabnya.
 
 Pakai (di KV260, hentikan program lain yang memakai kamera dulu):
   python3 test_cv_fps.py            # kamera /dev/video0
@@ -29,7 +29,7 @@ def rate(fn, n=60, warm=10):
     return n / (time.perf_counter() - t)
 
 
-def open_cfg(index, fourcc, w, h, fps, order, raw=False):
+def open_cfg(index, fourcc, w, h, fps, order, buf=None):
     cap = cv2.VideoCapture(index, cv2.CAP_V4L2)
     if not cap.isOpened():
         return None
@@ -41,19 +41,19 @@ def open_cfg(index, fourcc, w, h, fps, order, raw=False):
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
         elif step == "fps" and fps:
             cap.set(cv2.CAP_PROP_FPS, fps)
-    if raw:
-        cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    if buf is not None:
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, buf)
     return cap
 
 
 CONFIGS = [
-    # nama, fourcc, w, h, fps, urutan set, raw
-    ("A. bawaan (tidak set apa pun)",          None,   0,   0,  0, [],                          False),
-    ("B. MJPG 640x480, fps di akhir",          "MJPG", 640, 480, 30, ["fourcc", "size", "fps"], False),
-    ("C. MJPG 640x480, fps di awal",           "MJPG", 640, 480, 30, ["fps", "fourcc", "size"], False),
-    ("D. YUYV 640x480, fps di akhir",          "YUYV", 640, 480, 30, ["fourcc", "size", "fps"], False),
-    ("E. MJPG 640x480, tanpa konversi (raw)",  "MJPG", 640, 480, 30, ["fourcc", "size", "fps"], True),
+    # nama, fourcc, w, h, fps, urutan set, jumlah buffer (None = bawaan OpenCV)
+    ("A. bawaan, buffer bawaan",               None,   0,   0,  0, [],                          None),
+    ("B. bawaan, BUFFERSIZE=1 (cara lama)",    None,   0,   0,  0, [],                          1),
+    ("C. MJPG 640x480, buffer bawaan",         "MJPG", 640, 480, 30, ["fourcc", "size", "fps"], None),
+    ("D. MJPG 640x480, BUFFERSIZE=1",          "MJPG", 640, 480, 30, ["fourcc", "size", "fps"], 1),
+    ("E. MJPG 640x480, BUFFERSIZE=4",          "MJPG", 640, 480, 30, ["fourcc", "size", "fps"], 4),
+    ("F. YUYV 640x480, buffer bawaan",         "YUYV", 640, 480, 30, ["fourcc", "size", "fps"], None),
 ]
 
 
@@ -64,8 +64,8 @@ def main():
     a = ap.parse_args()
 
     print(f"{'cara membuka':42} {'dilaporkan OpenCV':24} {'grab fps':>9} {'read fps':>9}")
-    for name, fourcc, w, h, fps, order, raw in CONFIGS:
-        cap = open_cfg(a.cam, fourcc, w, h, fps, order, raw)
+    for name, fourcc, w, h, fps, order, buf in CONFIGS:
+        cap = open_cfg(a.cam, fourcc, w, h, fps, order, buf)
         if cap is None:
             print(f"{name:42} kamera {a.cam} tidak bisa dibuka (program lain masih memakainya?)")
             continue
@@ -73,7 +73,7 @@ def main():
             reported = info(cap)
             g = rate(cap.grab, a.n)      # hanya ambil buffer dari kamera, tanpa decode/konversi
             cap.release()
-            cap = open_cfg(a.cam, fourcc, w, h, fps, order, raw)
+            cap = open_cfg(a.cam, fourcc, w, h, fps, order, buf)
             r = rate(cap.read, a.n)      # ambil + decode + konversi ke BGR (yang dipakai skrip)
             print(f"{name:42} {reported:24} {g:9.1f} {r:9.1f}")
         finally:
