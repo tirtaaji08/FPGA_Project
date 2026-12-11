@@ -167,3 +167,5 @@ What to do:
 2. Push `camera_fast.py` dan `live_camera_fast.py` terbaru; di `live_camera.py` asli hapus baris `BUFFERSIZE` bila masih dipakai
 3. Tambah penunjuk titik tengah frame (dari laporan 9-12-2026, belum dikerjakan)
 4. Coba perbaiki preprocessing (baik di training dan inference), terutama soal kontras dan background (dari laporan 9-12-2026, belum dikerjakan)
+5. Push RTL agar dibawah 8 ms
+6. Perbaiki model (Cifar 11 dari 44 salah; Custom 12 dari 44 salah)
