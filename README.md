@@ -85,3 +85,18 @@ Agar repository tetap bersih dan bebas dari konflik *merge*:
 ## Catatan 
 
 Speed itu dari RTL, Akurasi itu dari model.
+
+## Report
+
+Tgl: 9-12-2026
+
+temuan:
+
+1. Fps naik saat ukuran frame kamera diturunkan  (max = 15 FPS)
+2. Background gambar uji berpengaruh ke akurasi (read: kontras)
+3. Beban komputasi paling besar di video processing (video : 58 ms, komputasi : 8 ms)
+
+What to do:
+1. Tambah penunjuk titik tengah frame
+2. cari cara buat push video processing
+3. coba perbaiki preprocessing (baik di training dan inference)

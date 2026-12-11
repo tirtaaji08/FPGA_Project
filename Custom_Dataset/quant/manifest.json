@@ -1,0 +1,137 @@
+{
+  "input_scale": 0.00392156862745098,
+  "m_bits": 16,
+  "act_pct": 99.9,
+  "hw": {
+    "lanes": 16,
+    "acc_bits": 25,
+    "shift_max": 40,
+    "w_depth": 4970,
+    "p_depth": 18
+  },
+  "layout": [
+    {
+      "index": 0,
+      "type": "conv",
+      "R": 75,
+      "cout": 30,
+      "passes": 2,
+      "w_base": 0,
+      "p_base": 0,
+      "last": false
+    },
+    {
+      "index": 2,
+      "type": "conv",
+      "R": 270,
+      "cout": 13,
+      "passes": 1,
+      "w_base": 150,
+      "p_base": 2,
+      "last": false
+    },
+    {
+      "index": 5,
+      "type": "dense",
+      "R": 468,
+      "cout": 120,
+      "passes": 8,
+      "w_base": 420,
+      "p_base": 3,
+      "last": false
+    },
+    {
+      "index": 6,
+      "type": "dense",
+      "R": 120,
+      "cout": 86,
+      "passes": 6,
+      "w_base": 4164,
+      "p_base": 11,
+      "last": false
+    },
+    {
+      "index": 7,
+      "type": "dense",
+      "R": 86,
+      "cout": 4,
+      "passes": 1,
+      "w_base": 4884,
+      "p_base": 17,
+      "last": true
+    }
+  ],
+  "layers": [
+    {
+      "index": 0,
+      "type": "conv",
+      "w_shape": [
+        5,
+        5,
+        3,
+        30
+      ],
+      "acc_bits": 22,
+      "last": false,
+      "s_out": 0.019543878734111786
+    },
+    {
+      "index": 1,
+      "type": "pool"
+    },
+    {
+      "index": 2,
+      "type": "conv",
+      "w_shape": [
+        3,
+        3,
+        30,
+        13
+      ],
+      "acc_bits": 23,
+      "last": false,
+      "s_out": 0.017782432958483696
+    },
+    {
+      "index": 3,
+      "type": "pool"
+    },
+    {
+      "index": 4,
+      "type": "flatten"
+    },
+    {
+      "index": 5,
+      "type": "dense",
+      "w_shape": [
+        468,
+        120
+      ],
+      "acc_bits": 24,
+      "last": false,
+      "s_out": 0.03791489452123642
+    },
+    {
+      "index": 6,
+      "type": "dense",
+      "w_shape": [
+        120,
+        86
+      ],
+      "acc_bits": 22,
+      "last": false,
+      "s_out": 0.03186184540390968
+    },
+    {
+      "index": 7,
+      "type": "dense",
+      "w_shape": [
+        86,
+        4
+      ],
+      "acc_bits": 22,
+      "last": true,
+      "s_out": null
+    }
+  ]
+}
