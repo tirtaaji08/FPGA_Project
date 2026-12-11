@@ -3,7 +3,8 @@ Letakkan satu folder dengan lenet.bit, lenet.hwh, test_board.py, golden_np.py, f
 Pakai (root, venv PYNQ aktif):
   python3 live_camera.py --quant quant --classes cat,deer,dog,horse
 Opsi: --cam 0  --golden  --show  --save-crops  --images <folder>
-      --width 640 --height 480 --fps 30 --fourcc MJPG|YUYV  --timing  --slow-load
+      --width 640 --height 480 --fps 30 --fourcc MJPG|YUYV  --timing  --slow-load  --show-every 3  --show-width 320
+      --stream 8000  (video ke browser lewat SSH tunnel, pengganti --show)
 """
 import argparse, os, sys, time, glob
 from collections import Counter, deque
@@ -11,7 +12,7 @@ import numpy as np
 import cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_board import LeNet, BASE, SPAN, ID, STATUS, PARAM, WEIGHT
-from camera_fast import open_camera, describe, LatestFrame, preprocess_fast, fast_load
+from camera_fast import open_camera, describe, LatestFrame, preprocess_fast, fast_load, MJPEGServer
 
 def preprocess(frame_bgr, zoom=1.0):
     """Frame BGR -> (32,32,3) uint8 RGB. Persis seperti training pipeline."""
@@ -134,6 +135,12 @@ def main():
     ap.add_argument("--fourcc", default="MJPG", help="format kamera: MJPG atau YUYV (coba keduanya)")
     ap.add_argument("--timing", action="store_true", help="cetak waktu tiap tahap tiap 30 frame")
     ap.add_argument("--slow-load", action="store_true", help="pakai LeNet.load lama (satu kata per loop)")
+    ap.add_argument("--show-every", type=int, default=1, help="tampilkan setiap N frame (inferensi tetap tiap frame)")
+    ap.add_argument("--show-width", type=int, default=0, help="kecilkan jendela ke lebar ini (piksel) sebelum ditampilkan, 0 = ukuran asli")
+    ap.add_argument("--stream", type=int, default=0, help="nomor port: kirim video ke browser (http://localhost:PORT), pengganti --show lewat SSH")
+    ap.add_argument("--stream-host", default="127.0.0.1", help="127.0.0.1 = hanya lewat SSH tunnel (aman); 0.0.0.0 = bisa dibuka dari jaringan")
+    ap.add_argument("--stream-width", type=int, default=640, help="lebar video yang dikirim (piksel)")
+    ap.add_argument("--stream-quality", type=int, default=70, help="kualitas JPEG 1-100")
     a = ap.parse_args()
     names = a.classes.split(",")
     assert len(names) == 4, "butuh tepat 4 nama kelas"
@@ -167,10 +174,15 @@ def main():
         sys.exit(f"Kamera {a.cam} tidak bisa dibuka (cek: ls /dev/video*)")
     print(describe(cap))
     src = LatestFrame(cap)          # thread pembaca kamera
+    server = None
+    if a.stream:
+        server = MJPEGServer(a.stream, a.stream_host, a.stream_quality)
+        print(f"stream video: http://{a.stream_host}:{a.stream}/   (dari laptop: lihat petunjuk SSH tunnel)")
     if a.save_crops: os.makedirs("crops", exist_ok=True)
 
     hist, n, bad = deque(maxlen=max(a.smooth, 1)), 0, 0
     idx, t0, n0 = -1, time.time(), 0
+    t_show = 0.0
     try:
         while True:
             ta = time.perf_counter()
@@ -182,7 +194,8 @@ def main():
             pred, logits = dut.infer(img)
             td = time.perf_counter()
             if a.timing and (n + 1) % 30 == 0:
-                print(f"tunggu_frame {1e3*(tb-ta):.1f} ms | preproc {1e3*(tc-tb):.1f} ms | infer {1e3*(td-tc):.1f} ms")
+                print(f"tunggu_frame {1e3*(tb-ta):.1f} ms | preproc {1e3*(tc-tb):.1f} ms | infer {1e3*(td-tc):.1f} ms"
+                      + (f" | tampil {1e3*t_show:.1f} ms" if a.show else ""))
             if gold is not None and gold(img) != logits:
                 bad += 1
             hist.append(pred)
@@ -194,16 +207,33 @@ def main():
                             (256, 256), interpolation=cv2.INTER_NEAREST))
             fps = (n - n0) / max(time.time() - t0, 1e-9)
             label = f"{names[vote]}  (frame ini: {names[pred]})  {fps:.0f} fps"
+            if server is not None:
+                if a.stream_width and a.stream_width != frame.shape[1]:
+                    sf = cv2.resize(frame, (a.stream_width, a.stream_width * frame.shape[0] // frame.shape[1]))
+                else:
+                    sf = frame.copy()
+                cv2.putText(sf, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX,
+                            0.8 * sf.shape[1] / 640, (0, 255, 0), 2)
+                server.update(sf)
             if a.show:
-                cv2.putText(frame, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
-                cv2.imshow("LeNet KV260", frame)
-                if cv2.waitKey(1) & 0xFF == ord('q'): break
+                if n % max(a.show_every, 1) == 0:
+                    te = time.perf_counter()
+                    disp = frame
+                    if a.show_width:
+                        disp = cv2.resize(frame, (a.show_width, a.show_width * frame.shape[0] // frame.shape[1]))
+                    cv2.putText(disp, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX,
+                                0.8 * disp.shape[1] / 640, (0, 255, 0), 2)
+                    cv2.imshow("LeNet KV260", disp)
+                    key = cv2.waitKey(1) & 0xFF
+                    t_show = time.perf_counter() - te
+                    if key == ord('q'): break
             elif n % 10 == 0:
                 print(f"{label}  logit={logits}" + (f"  beda_golden={bad}" if gold else ""))
             if a.frames and n >= a.frames: break
     except KeyboardInterrupt:
         pass
     src.stop()
+    if server is not None: server.stop()
     cap.release()
     if a.show: cv2.destroyAllWindows()
     print(f"{n} frame, rata-rata {(n - n0) / max(time.time() - t0, 1e-9):.1f} fps" +
