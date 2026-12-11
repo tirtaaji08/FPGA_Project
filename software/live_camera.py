@@ -2,9 +2,8 @@
 Letakkan satu folder dengan lenet.bit, lenet.hwh, test_board.py, golden_np.py, folder quant/.
 Pakai (root, venv PYNQ aktif):
   python3 live_camera.py --quant quant --classes kucing,anjing,mobil,pesawat
-Opsi: --cam 0  --golden  --show  --save-crops  --images <folder>
-"""
-import argparse, os, sys, time, glob
+Opsi: --cam 0  --golden (bandingkan tiap frame dengan numpy)  --show (jendela, perlu layar)  --save-crops"""
+import argparse, os, sys, time
 from collections import Counter, deque
 import numpy as np
 import cv2
@@ -12,25 +11,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_board import LeNet, BASE, SPAN, ID, STATUS, PARAM, WEIGHT
 
 def preprocess(frame_bgr, zoom=1.0):
-    """Frame BGR -> (32,32,3) uint8 RGB. Persis seperti training pipeline."""
-    # 1. Konversi BGR ke RGB
-    frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-    
-    # 2. Center crop (memperbesar objek di tengah jika zoom > 1.0)
-    h, w = frame_rgb.shape[:2]
+    """Frame BGR -> (32,32,3) uint8 RGB. Crop persegi di tengah, area-resize (seperti downscale dataset)."""
+    h, w = frame_bgr.shape[:2]
     s = int(min(h, w) / max(zoom, 1.0))
     y0, x0 = (h - s) // 2, (w - s) // 2
-    crop = frame_rgb[y0:y0 + s, x0:x0 + s]
-    
-    # 3. Resize ke 32x32 (INTER_AREA setara dengan antialias=True)
+    crop = frame_bgr[y0:y0 + s, x0:x0 + s]
     small = cv2.resize(crop, (32, 32), interpolation=cv2.INTER_AREA)
-    
-    # 4. Pembulatan (rounding) persis seperti to_u8 di training
-    img_rounded = np.clip(np.rint(small), 0, 255).astype(np.uint8)
-    
-    # 5. Pastikan memory contiguous untuk FPGA
-    return np.ascontiguousarray(img_rounded)
-
+    return np.ascontiguousarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB), dtype=np.uint8)
 
 def run_image_batch(folder_path, dut, names, show_window, use_golden, gold):
     """Menguji sekumpulan gambar dari folder lokal beserta waktu inferensinya."""
@@ -110,22 +97,23 @@ def run_image_batch(folder_path, dut, names, show_window, use_golden, gold):
     if use_golden:
         print(f"Total beda terhadap golden: {bad} dari {len(image_files)} gambar.")
 
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quant", default="quant")
     ap.add_argument("--bit", default="lenet.bit")
     ap.add_argument("--cam", type=int, default=0)
-    ap.add_argument("--classes", default="cat,deer,dog,horse", help="4 nama kelas, urutan sama dengan label training")
+    ap.add_argument("--classes", default="0,1,2,3", help="4 nama kelas, urutan sama dengan label training")
     ap.add_argument("--smooth", type=int, default=5, help="voting mayoritas atas N frame terakhir")
     ap.add_argument("--zoom", type=float, default=1.0, help=">1 memperkecil area crop (objek lebih besar)")
     ap.add_argument("--golden", action="store_true", help="bandingkan logit board dengan golden numpy")
     ap.add_argument("--show", action="store_true", help="tampilkan jendela (perlu display)")
     ap.add_argument("--save-crops", action="store_true", help="simpan crop 32x32 ke crops/ untuk dicek")
+    ap.add_argument("--width", type=int, default=640)
+    ap.add_argument("--height", type=int, default=480)
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--yuyv", action="store_true", help="pakai YUYV (default MJPG, jauh lebih cepat di USB)")
     ap.add_argument("--frames", type=int, default=0, help="berhenti setelah N frame (0 = sampai Ctrl+C)")
-    # --- ARGUMEN BARU ---
     ap.add_argument("--images", type=str, default=None, help="Path ke folder gambar untuk diuji (mode batch)")
-    
     a = ap.parse_args()
     names = a.classes.split(",")
     assert len(names) == 4, "butuh tepat 4 nama kelas"
@@ -136,35 +124,35 @@ def main():
     assert dut.m.read(ID) == 0x4C4E5435, "ID salah, bitstream belum termuat"
     dut.load(WEIGHT, np.fromfile(f"{a.quant}/w.bin", np.uint8))
     dut.load(PARAM, np.fromfile(f"{a.quant}/p.bin", np.uint8))
-    
     gold = None
     if a.golden:
         from golden_np import Golden
         gold = Golden(f"{a.quant}/golden_params.npz")
 
-    # ==========================================
-    # JIKA MODE BATCH GAMBAR DIAKTIFKAN
-    # ==========================================
     if a.images is not None:
         run_image_batch(a.images, dut, names, a.show, a.golden, gold)
-        return  # Keluar dari fungsi main, tidak melanjutkan ke kamera
+        return  # Keluar dari fungsi main, tidak melanjutkan ke kamera    
 
-    # ==========================================
-    # MODE KAMERA (LIVE)
-    # ==========================================
     cap = cv2.VideoCapture(a.cam, cv2.CAP_V4L2)
     if not cap.isOpened():
         sys.exit(f"Kamera {a.cam} tidak bisa dibuka (cek: ls /dev/video*)")
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    if not a.yuyv:
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, a.width); cap.set(cv2.CAP_PROP_FRAME_HEIGHT, a.height)
+    cap.set(cv2.CAP_PROP_FPS, a.fps); cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    fcc = int(cap.get(cv2.CAP_PROP_FOURCC)).to_bytes(4, "little").decode(errors="replace")
+    print(f"Kamera: {int(cap.get(3))}x{int(cap.get(4))} {fcc} diminta {a.fps} fps, dilaporkan {cap.get(5):.0f} fps")
     if a.save_crops: os.makedirs("crops", exist_ok=True)
 
     hist, n, bad, t0 = deque(maxlen=max(a.smooth, 1)), 0, 0, time.time()
+    tc = tp = th = 0.0
     try:
         while True:
-            ok, frame = cap.read()
+            t1 = time.time(); ok, frame = cap.read(); t2 = time.time()
             if not ok: print("frame gagal dibaca"); continue
-            img = preprocess(frame, a.zoom)
-            pred, logits = dut.infer(img)
+            img = preprocess(frame, a.zoom); t3 = time.time()
+            pred, logits = dut.infer(img); t4 = time.time()
+            tc += t2 - t1; tp += t3 - t2; th += t4 - t3
             if gold is not None and gold(img) != logits:
                 bad += 1
             hist.append(pred)
@@ -174,13 +162,14 @@ def main():
                 cv2.imwrite(f"crops/{n:05d}.png", cv2.resize(cv2.cvtColor(img, cv2.COLOR_RGB2BGR),
                             (256, 256), interpolation=cv2.INTER_NEAREST))
             fps = n / (time.time() - t0)
-            label = f"{names[vote]}  (frame ini: {names[pred]})  {fps:.0f} fps"
+            label = f"{names[vote]} {fps:.0f} fps"
+            tim = f"[ms/frame: kamera {tc/n*1e3:.1f}, prapro {tp/n*1e3:.1f}, hardware {th/n*1e3:.1f}]"
             if a.show:
                 cv2.putText(frame, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
                 cv2.imshow("LeNet KV260", frame)
                 if cv2.waitKey(1) & 0xFF == ord('q'): break
             elif n % 10 == 0:
-                print(f"{label}  logit={logits}" + (f"  beda_golden={bad}" if gold else ""))
+                print(f"{label}  logit={logits}  {tim}" + (f"  beda_golden={bad}" if gold else ""))
             if a.frames and n >= a.frames: break
     except KeyboardInterrupt:
         pass
