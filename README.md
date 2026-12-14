@@ -67,6 +67,151 @@ Jika kamu ingin memodifikasi kode Verilog, mengubah parameter IP Core, atau mela
 
 ---
 
+## Demo Kamera: Menampilkan Video
+
+Skrip `software/live_camera_fast.py` (butuh `camera_fast.py` di folder yang sama) menampilkan video demo dengan dua cara, tergantung cara kamu terhubung ke board:
+
+| Situasi | Opsi | Bagian |
+|---|---|---|
+| Mengakses board lewat SSH dari laptop (MobaXterm atau terminal biasa) | `--stream` | Metode 1 |
+| Monitor external terhubung langsung ke KV260 | `--show` | Metode 2 |
+
+> **Jangan memakai `--show` lewat SSH (X forwarding).** Setiap frame mentah (sekitar 0,9 MB) dikirim lewat jaringan dan fps jatuh ke 2-4 fps. Pakai Metode 1.
+
+Siapkan dulu satu folder di board berisi: `lenet.bit`, `lenet.hwh`, `test_board.py`, `golden_np.py`, folder `quant/`, `camera_fast.py`, dan `live_camera_fast.py`. Jalankan sebagai root dengan venv PYNQ aktif.
+
+---
+
+### Metode 1: Lewat SSH, video dilihat di browser laptop (tunneling)
+
+**Cara kerja:** opsi `--stream 8000` menjalankan server video kecil di board pada port 8000, dan hanya menerima koneksi dari board itu sendiri (`127.0.0.1`). Terowongan SSH (*SSH tunnel*) meneruskan port 8000 di laptop ke port 8000 di board. Jadi di laptop kamu cukup membuka `http://localhost:8000` di browser. Setiap frame dikirim sebagai JPEG (puluhan KB), bukan gambar mentah.
+
+#### Langkah 1: buat terowongan SSH
+
+Pilih salah satu cara. Ganti `<user>` dan `<alamat_kria>` dengan yang biasa kamu pakai untuk login ke board.
+
+**Cara A: terminal lokal MobaXterm (satu perintah)**
+
+1. Di MobaXterm, klik **Start local terminal**.
+2. Ketik:
+   ```bash
+   ssh -L 8000:localhost:8000 <user>@<alamat_kria>
+   ```
+3. Masukkan password. Tab ini sekarang berisi terowongan sekaligus sesi SSH ke board. Jangan ditutup.
+
+**Cara B: menu Tunneling MobaXterm (tanpa mengetik perintah)**
+
+1. Klik tombol **Tunneling** di toolbar, lalu **New SSH tunnel**.
+2. Pilih **Local port forwarding**, lalu isi (nama kolom bisa sedikit berbeda antar versi):
+
+   | Kolom | Isi |
+   |---|---|
+   | Forwarded port | 8000 |
+   | Remote server | localhost |
+   | Remote port | 8000 |
+   | SSH server | alamat board |
+   | SSH login | user di board |
+   | SSH port | 22 |
+
+3. Klik **Save**, lalu tekan tombol **start** pada baris terowongan itu dan masukkan password. Buka sesi SSH ke board seperti biasa di tab terpisah.
+
+**Cara C: terminal biasa (Windows PowerShell, macOS, atau Linux)**
+
+```bash
+ssh -L 8000:localhost:8000 <user>@<alamat_kria>
+```
+
+Tidak perlu `-X`.
+
+#### Langkah 2: jalankan skrip di board
+
+Di sesi SSH ke board (venv PYNQ aktif, di folder proyek):
+
+```bash
+python3 live_camera_fast.py --quant quant --stream 8000
+```
+
+Akan tercetak `stream video: http://127.0.0.1:8000/`.
+
+#### Langkah 3: buka di browser laptop
+
+Buka **http://localhost:8000**. Video tampil dengan nama kelas dan fps di pojok kiri atas.
+
+#### Langkah 4: berhenti
+
+Tekan **Ctrl+C** di terminal board. Terowongan boleh ditutup dengan menutup tab atau menekan tombol stop.
+
+#### Opsi streaming
+
+| Opsi | Fungsi |
+|---|---|
+| `--stream-width 480` | kecilkan lebar video yang dikirim (default 640) |
+| `--stream-quality 50` | kualitas JPEG 1-100 (default 70), lebih kecil = lebih ringan |
+| `--stream-host 0.0.0.0` | buka server untuk seluruh jaringan, tanpa terowongan (lihat catatan keamanan) |
+| `--timing` | cetak waktu tiap tahap, bisa dipakai bersamaan |
+
+> **Catatan keamanan:** secara bawaan video hanya bisa dibuka lewat terowongan SSH. Dengan `--stream-host 0.0.0.0`, siapa pun di jaringan yang sama bisa membuka video kameramu di `http://<alamat_kria>:8000`. Pakai hanya di jaringan pribadi yang dipercaya.
+
+#### Pemecahan masalah (Metode 1)
+
+| Masalah | Penyebab dan solusi |
+|---|---|
+| Browser: "tidak bisa terhubung" | Skrip belum berjalan, atau terowongan terputus. Pastikan tab SSH atau baris tunnel masih aktif, lalu jalankan ulang skripnya. |
+| `Address already in use` | Port 8000 dipakai. Ganti 8000 menjadi 8001 di perintah terowongan, perintah skrip (`--stream 8001`), dan alamat browser. |
+| `ssh` tidak dikenali di terminal lokal MobaXterm | Pakai Cara B. |
+| Video patah-patah | Tambahkan `--stream-width 480 --stream-quality 50`. |
+
+---
+
+### Metode 2: Monitor external langsung ke KV260
+
+Dipakai kalau monitor (plus keyboard dan mouse) terhubung langsung ke board. Jendela ditampilkan dengan `--show` di desktop board, tanpa jaringan.
+
+> Langkah di bawah memakai prosedur umum X11 dan belum diuji di board ini. Nama port dan nomor display bisa berbeda tergantung image yang terpasang. Sesuaikan kalau perlu.
+
+1. Sambungkan monitor ke port video board (DisplayPort, atau adaptor DP ke HDMI), nyalakan board, dan login ke desktop. Kalau monitor tidak menampilkan desktop, image-mu kemungkinan tanpa desktop. Pakai Metode 1.
+2. Di desktop board, buka **Terminal** (sebagai user desktop, bukan root) dan cek nomor display:
+   ```bash
+   echo $DISPLAY
+   ```
+   Biasanya `:0` atau `:1`. Catat angkanya.
+3. Masih di terminal itu, izinkan root menampilkan jendela di desktop:
+   ```bash
+   xhost +local:root
+   ```
+4. Masuk sebagai root dan arahkan ke display tadi (ganti `:0` kalau hasil langkah 2 berbeda):
+   ```bash
+   sudo -i
+   export DISPLAY=:0
+   ```
+   Aktifkan venv PYNQ seperti biasa, lalu `cd` ke folder proyek.
+5. Jalankan:
+   ```bash
+   python3 live_camera_fast.py --quant quant --show
+   ```
+   Jendela video muncul di monitor. Tekan **q** pada jendela untuk berhenti.
+
+**Tip:** langkah 2 dan 3 harus dijalankan dari terminal di desktop board. Setelah itu langkah 4 dan 5 juga bisa dijalankan dari sesi SSH, selama `DISPLAY` diarahkan ke display yang sama. Jendelanya tetap muncul di monitor board, bukan di laptop.
+
+#### Opsi tampilan
+
+| Opsi | Fungsi |
+|---|---|
+| `--show-every 2` | tampilkan setiap 2 frame saja (inferensi tetap tiap frame), meringankan jendela |
+| `--show-width 480` | kecilkan jendela sebelum ditampilkan |
+| `--timing` | cetak waktu tiap tahap, termasuk `tampil` (waktu menggambar jendela) |
+
+#### Pemecahan masalah (Metode 2)
+
+| Masalah | Penyebab dan solusi |
+|---|---|
+| `cannot open display` atau `could not connect to display` | `DISPLAY` salah. Cek `echo $DISPLAY` di terminal desktop, lalu `export DISPLAY=<nilai itu>` di sesi root. |
+| `Authorization required, but no authorization protocol specified` | `xhost +local:root` belum dijalankan dari terminal desktop (langkah 3). |
+| Monitor kosong atau tidak ada desktop | Image tanpa desktop. Pakai Metode 1. |
+| Jendela patah-patah | Tambahkan `--show-every 2 --show-width 480`, dan lihat nilai `tampil` dengan `--timing`. |
+
+---
+
 ## Panduan Kontribusi & Update Desain
 
 Agar repository tetap bersih dan bebas dari konflik *merge*:
