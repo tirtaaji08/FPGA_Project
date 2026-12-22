@@ -15,8 +15,13 @@ class LeNet:
         self.m = mmio
 
     def load(self, offset, data):
+        """
         for i, v in enumerate(np.frombuffer(data.tobytes(), '<u4')):
             self.m.write(offset + 4 * i, int(v))
+        """
+        words = np.frombuffer(data.tobytes(), "<u4")
+        start = offset // 4
+        self.m.array[start:start + len(words)] = words
 
     def wait_done(self, timeout=1.0):
         t = time.time()
