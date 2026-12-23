@@ -150,7 +150,7 @@ def main():
     from pynq import Overlay, MMIO
     Overlay(a.bit)
     dut = LeNet(MMIO(BASE, SPAN))
-    assert dut.m.read(ID) == 0x4C4E5435, "ID salah, bitstream belum termuat"
+    assert dut.m.read(ID) == 0x4C4E5436 #0x4C4E5435, "ID salah, bitstream belum termuat" #Untuk V1
     dut.load(WEIGHT, np.fromfile(f"{a.quant}/w.bin", np.uint8))
     dut.load(PARAM, np.fromfile(f"{a.quant}/p.bin", np.uint8))
     
