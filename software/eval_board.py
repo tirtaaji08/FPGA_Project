@@ -8,6 +8,8 @@ Siapkan: lenet.bit dan lenet.hwh (satu folder), test_board.py (di folder ini ata
 
 Pakai (root, venv PYNQ aktif):
   python3 eval_board.py --x x.npy --y y.npy --fp32 pred_fp32.npy
+  Tambah --limit 300 untuk mencoba cepat dengan 300 gambar ACAK (data biasanya terurut per kelas,
+  jadi N gambar pertama hanya berisi satu kelas dan tidak mewakili apa pun).
   # dari akar repo:  python3 software/eval_board.py --bit prebuilt/kv260/lenet.bit --quant quant --x x.npy --y y.npy --fp32 pred_fp32.npy
 Hasil: akurasi FPGA, confusion matrix, kesesuaian dengan FP32, dan pred_fpga.npy.
 """
@@ -57,7 +59,8 @@ def main():
     ap.add_argument("--fp32", default=None, help="prediksi FP32 (npy) untuk dibandingkan")
     ap.add_argument("--quant", default="quant")
     ap.add_argument("--bit", default="lenet.bit")
-    ap.add_argument("--limit", type=int, default=0, help="hanya N gambar pertama (0 = semua)")
+    ap.add_argument("--limit", type=int, default=0, help="pakai N gambar ACAK saja (0 = semua)")
+    ap.add_argument("--seed", type=int, default=0, help="seed untuk sampel acak --limit")
     ap.add_argument("--out", default="pred_fpga.npy")
     a = ap.parse_args()
 
@@ -66,8 +69,16 @@ def main():
     assert x.ndim == 4 and x.shape[1:] == (32, 32, 3), f"bentuk x harus (N,32,32,3), ini {x.shape}"
     assert x.dtype == np.uint8, f"x harus uint8 (0..255), ini {x.dtype}. Kalau 0..1, kalikan 255 lalu bulatkan."
     assert len(x) == len(y), "jumlah gambar dan label berbeda"
-    if a.limit:
-        x, y = x[:a.limit], y[:a.limit]
+    pf = None
+    if a.fp32:
+        pf = np.load(a.fp32).astype(np.int64).reshape(-1)
+        assert len(pf) == len(y), "jumlah prediksi FP32 berbeda dengan jumlah gambar"
+    orig_idx = np.arange(len(x))
+    if a.limit and a.limit < len(x):
+        orig_idx = np.sort(np.random.default_rng(a.seed).choice(len(x), a.limit, replace=False))
+        x, y = x[orig_idx], y[orig_idx]
+        if pf is not None:
+            pf = pf[orig_idx]
     print(f"{len(x)} gambar, rentang piksel {x.min()}..{x.max()}, jumlah per kelas {np.bincount(y, minlength=4).tolist()}")
 
     from pynq import Overlay, MMIO
@@ -92,9 +103,7 @@ def main():
     print(f"AKURASI FPGA (INT8): {(pred == y).mean():.4f}  ({int((pred == y).sum())}/{len(y)})")
     print_confusion(cm, NAMES)
 
-    if a.fp32:
-        pf = np.load(a.fp32).astype(np.int64).reshape(-1)[:len(y)]
-        assert len(pf) == len(y), "jumlah prediksi FP32 berbeda dengan jumlah gambar"
+    if pf is not None:
         print(f"\nAKURASI FP32       : {(pf == y).mean():.4f}")
         print(f"FPGA sama dengan FP32 pada {(pf == pred).mean():.4f} gambar ({int((pf != pred).sum())} berbeda)")
         diff = np.where(pf != pred)[0]
@@ -103,7 +112,7 @@ def main():
         print(f"  FP32 benar tetapi FPGA salah: {benar_fp32_salah_fpga}")
         print(f"  FPGA benar tetapi FP32 salah: {benar_fpga_salah_fp32}")
         if len(diff):
-            print("  indeks gambar yang berbeda (maks 20):", diff[:20].tolist())
+            print("  indeks gambar yang berbeda (nomor baris di x.npy, maks 20):", orig_idx[diff][:20].tolist())
 
 
 if __name__ == "__main__":
