@@ -314,3 +314,35 @@ What to do:
 4. Coba perbaiki preprocessing (baik di training dan inference), terutama soal kontras dan background (dari laporan 9-12-2026, belum dikerjakan)
 5. Push RTL agar dibawah 8 ms
 6. Perbaiki model (Cifar 11 dari 44 salah; Custom 12 dari 44 salah)
+
+## Riwayat versi lenet_rtl
+
+V2-5x5 (30 Des 2026): varian pembanding, conv2 5x5
+- conv2 5x5 (R = 750), FC1 325 masukan. `r` di layer_cfg/sequencer menjadi 10 bit.
+- ID = 0x4C4E5437. CYCLES = 135.786.
+- `board/eval_board.py`: akurasi dan kecepatan atas seluruh test set.
+- `synth_xc7s25.tcl`: paket csga225.
+- Kuantisasi: batas bias harus dihitung per kanal dari bobot sebenarnya (bukan asumsi 127).
+
+V2.0 (23 Des 2026): 30 lane
+- `LANES` menjadi parameter (diuji: 20, 30, 32; default 30).
+- Bobot lane-major: byte ke-(lane*4096 + t). Satu RAMB36 per lane. `w.bin` 122.880 byte (30 lane).
+- Parameter: indeks pass*LANES + lane, kedalaman 320, wilayah AXI 0x01000..0x019FF.
+- Register ID = 0x4C4E5436 agar `w.bin` V1 tidak tertukar.
+- Siklus (CYCLES): 100.238 (V1: 161.270).
+- `board/export_v2.py`: kemas ulang `golden_params.npz` menjadi w/p V2.
+- Simulasi Icarus dengan bobot acak (normal dan ekstrem): core dan AXI bit-exact. Belum disintesis.
+
+V1.1 (22 Des 2026): requant dipipeline
+- `requant.v`: 4 tahap -> 6 tahap (jumlah+pembulatan, geser kasar, geser halus, saturasi dipisah).
+  Penyebab: jalur kritis 8,83 ns di XC7S25 -1 (DSP -> 3 LUT6 -> shifted_reg), periode minimum sekitar 9,0 ns.
+- `lenet_core.v`: rantai tag m1..m5 -> m1..m7 (pool_writer membaca m7).
+- Jumlah siklus tidak berubah: 161.271 (core), CYCLES = 161.270 (AXI). Drain 48 clock masih cukup:
+  tulisan terakhir terjadi maksimal 24 clock setelah drain dimulai.
+- Uji baru: `tb/tb_requant.v` (300 ribu vektor, terhadap rumus 64 bit dan `tb/ref/requant_v1.v`), `make sim_rq`.
+- `scripts/synth_xc7s25.tcl`: variabel `period`, laporan `paths.rpt` dan perkiraan periode minimum.
+
+V1.0 (Des 2026): baseline
+- 16 lane, bobot dan parameter dimuat dari PS lewat AXI4-Lite, lulus bit-exact di KV260.
+- 161.270 siklus, 35 BRAM tile, 17 DSP.
+
